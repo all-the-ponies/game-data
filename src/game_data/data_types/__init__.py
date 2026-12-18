@@ -3,12 +3,15 @@ from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path
+from typing import TypedDict
 
 from . import QuestDataTypes
 from . import CinematicTypes
+from ..console import console
 from .GameDataTypes import (
     CATEGORY_NAMES,
     CategoryData,
+    CategoryName,
     CollectionData,
     FortuneShop,
     GameObject,
@@ -16,9 +19,22 @@ from .GameDataTypes import (
     GameVersion,
     GroupQuests,
     TasksData,
+    GenericObjectType,
 )
 from .MazeDataTypes import MazeData
-from .common_types import GameObjectId, LANGUAGES, Language
+from .common_types import AltName, GameObjectId, LANGUAGES, Language, TranslatableString
+
+
+
+class ObjectOverride(TypedDict):
+    preferred_name: TranslatableString
+    alt_name: AltName
+    tags: list[str]
+    wiki_path: str
+
+type ObjectOverrides = dict[CategoryName, dict[GameObjectId, ObjectOverride]]
+
+
 
 @dataclass
 class GameData:
@@ -64,6 +80,31 @@ class GameData:
             file.write(self.quest_data.model_dump_json(ensure_ascii = False, indent = 2))
         with open(dist_folder/'cinematic_data.json', 'w', encoding = 'utf-8') as file:
             file.write(self.cinematic_data.model_dump_json(ensure_ascii = False, indent = 2))
+
+    def apply_overrides(self, override_folder: str | Path):
+        override_folder = Path(override_folder)
+
+        if not (override_folder/'game_objects.json').exists():
+            return
+        
+        with open(override_folder/'game_objects.json', 'r', encoding = 'utf-8') as file:
+            object_overrides: ObjectOverrides = json.load(file)
+        
+        console.print('Applying object overrides')
+
+        for category in CATEGORY_NAMES:
+            if category not in object_overrides:
+                continue
+
+            objects: dict[GameObjectId, GenericObjectType] = getattr(self.game_objects, category).objects
+
+            for id, overrides in object_overrides[category].items():
+                if id not in objects:
+                    continue
+
+                for attr, value in overrides.items():
+                    if hasattr(objects[id], attr):
+                        setattr(objects[id], attr, value)
     
     @classmethod
     def load(cls, dist_folder: str | Path):

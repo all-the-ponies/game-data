@@ -39,17 +39,12 @@ from .data_types import QuestDataTypes
 from .data_types import CinematicTypes
 from .data_types import MazeDataTypes
 from .data_types.GameDataTypes import *
+from .data_types.NativeGameData import NativeGameData
 from .data_types.common_types import LANGUAGES
 from .utils import strToBool, strToInt
 
 
-class ObjectOverride(TypedDict):
-    preferred_name: TranslatableString
-    alt_name: AltName
-    tags: list[str]
-    wiki_path: str
 
-type ObjectOverrides = dict[CategoryName, dict[GameObjectId, ObjectOverride]]
 
 
 NPC_PONIES = [
@@ -172,21 +167,23 @@ def swf2webp(input: str | Path, output: str | Path, *, ffdec_path: str = 'ffdec'
 
 class Transformer:
     game_data: GameData
+    native_game_data: NativeGameData
     
     def __init__(
         self,
-        game_folder: str | Path,
+        native_game_data: NativeGameData,
+        game_data: GameData,
         output_folder: str | Path,
-        override_folder: str | Path,
         version: str,
         *,
         ffdec: str = 'ffdec',
     ) -> None:
-        self.game_folder = Path(game_folder)
+        self.native_game_data = native_game_data
+        self.game_data = game_data
+    
         self.output_folder = Path(output_folder)
         self.images_folder = self.output_folder/'images'
         self.game_objects_folder = self.images_folder/'game_objects'
-        self.override_folder = Path(override_folder)
 
         self.output_folder.mkdir(parents = True, exist_ok = True)
         self.images_folder.mkdir(parents = True, exist_ok = True)
@@ -194,38 +191,25 @@ class Transformer:
 
         self.ffdec = ffdec
 
-        self.gameObjectData = GameObjectData(
-            self.game_folder/'gameobjectdata.xml',
-            self.game_folder/'shopdata.xml',
-            self.game_folder/'gameobjectcategorydata.xml',
-        )
-
-        with open(
-            self.game_folder/'defaultGameCampaign.json',
-            'r',
-            encoding = 'utf-8',
-        ) as file:
-            self.defaultGameCampaign: DefaultGameCampaignType = json.load(file)
+        self.gameObjectData = self.native_game_data.get_game_object_data()
+        self.defaultGameCampaign = self.native_game_data.get_default_game_campaign()
         
-        self.locs: dict[Language, LOC] = {(loc := LOC(str(filename)))['DEV_ID'].lower().strip(): loc for filename in self.game_folder.glob('*.loc')}
-
         self.daily_goals_shop = {
             item['item_id']: item['cost']
             for item in self.defaultGameCampaign.get('mini_games', {}).get('dailygoals', {}).get('itemshop', [])
         }
 
-        self.quest_manager = QuestManager(self.game_folder/'questmanager.xml')
+        self.quest_manager = self.native_game_data.get_quest_manager()
         
-        content_version: str = parse_xml(self.game_folder/'data_ver.xml')[0].get('Value', '')
-        
-        self.game_data = GameData()
-        self.game_data.game_version.game_version = version
-        self.game_data.game_version.content_version = content_version
 
         self.pony_houses: dict[str, list[str]] = {}
 
         self._image_executor = ThreadPoolExecutor()
         self._image_futures: list[Future] = []
+
+    @property
+    def game_folder(self):
+        return self.native_game_data.game_folder
 
     def start(self):
         self.get_game_data()
@@ -280,29 +264,6 @@ class Transformer:
             future.result()
         
         self._image_futures.clear()
-    
-    def apply_overrides(self):
-        if not (self.override_folder/'game_objects.json').exists():
-            return
-        
-        with open(self.override_folder/'game_objects.json', 'r', encoding = 'utf-8') as file:
-            object_overrides: ObjectOverrides = json.load(file)
-        
-        console.print('Applying object overrides')
-
-        for category in CATEGORY_NAMES:
-            if category not in object_overrides:
-                continue
-
-            objects: dict[GameObjectId, GenericObjectType] = getattr(self.game_data.game_objects, category).objects
-
-            for id, overrides in object_overrides[category].items():
-                if id not in objects:
-                    continue
-
-                for attr, value in overrides.items():
-                    if hasattr(objects[id], attr):
-                        setattr(objects[id], attr, value)
     
     def get_category_pony(self):
         ponies = self.game_data.game_objects.pony.objects
@@ -1360,14 +1321,7 @@ class Transformer:
         self.game_data.group_quests.quests['GQ_0_Tutorial'].special = 'tutorial'
 
     def get_fortune_shop(self):
-        if (self.game_folder/'fortuneshopdata.json').exists():
-            with open(self.game_folder/'fortuneshopdata.json', 'r') as file:
-                fortune_shop_data = json.load(file)
-        else:
-            fortune_shop_data = self.defaultGameCampaign.get('global_defines', {}).get(
-                'fortune_shop_data',
-                self.defaultGameCampaign.get('global_defines', {}).get('personal_shop_data')
-            )
+        fortune_shop_data = self.native_game_data.get_fortune_shop_data()
 
         console.print('Getting fortune shop')
 
@@ -2029,10 +1983,7 @@ class Transformer:
 
 
     def get_dialogue(self):
-        cinematic_table = CinematicTable(
-            self.game_folder/'cinematictable.xml',
-            self.game_folder/'cinematicmanager.xml'
-        )
+        cinematic_table = self.native_game_data.get_cinematic_table()
 
         participants: dict[str, str] = {}
         images: dict[str, dict[str, Path]] = {} # dict[swf, set[label]]
@@ -2114,7 +2065,7 @@ class Transformer:
 
     
     def translate_string(self, key: str) -> TranslatableString:
-        return {lang: loc.translate(key).strip().replace('|', '') for lang, loc in self.locs.items()}
+        return self.native_game_data.translate_string(key)
     
     def add_translation(self, key: str) -> str:
         """

@@ -19,11 +19,12 @@ from luna_kit.api import API, Version
 from luna_kit.gameobjectdata import GameObjectData
 from luna_kit.typings import DLCManifest
 
-from .data_types import GameData
-from .data_types.GameDataTypes import GameVersion
 from .app_info import StoreManager
 from .console import console
 from .crop import crop_image
+from .data_types import GameData
+from .data_types.GameDataTypes import GameVersion
+from .data_types.NativeGameData import NativeGameData
 from .downloader import download
 from .env import GAME_DATA_ENV_VAR, is_dev, load_env, set_mode
 from .extractor import extract
@@ -387,39 +388,34 @@ def build_cdn(
         console.line()
 
     if success:
-        game_data: GameData | None = None
+        game_data: GameData = GameData() if 'transform' not in skip else GameData.load(dist_dir)
+        native_game_data: NativeGameData = NativeGameData(extracted_dir)
         
         if 'transform' not in skip:
             console.print('Transforming data')
+
+            game_data.game_version.game_version = version
+            game_data.game_version.content_version = native_game_data.get_content_version()
+
             transformer = Transformer(
-                extracted_dir,
+                native_game_data,
+                game_data,
                 dist_dir,
-                overrides_dir,
                 version,
                 ffdec = ffdec,
             )
 
             transformer.start()
-            transformer.save()
-            game_data = transformer.game_data
+            game_data.apply_overrides(overrides_dir)
 
+            # Transformer is no longer needed
+            del transformer
+            
             console.line()
-        else:
-            game_data = GameData.load(dist_dir)
 
-        if game_data and 'model_gen' not in skip:
+        if 'model_gen' not in skip:
             console.print('Generating supported 3D models and animations')
-            if 'transform' not in skip:
-                native_objects = transformer.gameObjectData
-                campaign = transformer.defaultGameCampaign
-            else:
-                native_objects = GameObjectData(
-                    extracted_dir/'gameobjectdata.xml',
-                    extracted_dir/'shopdata.xml',
-                    extracted_dir/'gameobjectcategorydata.xml',
-                )
-                with (extracted_dir/'defaultGameCampaign.json').open(encoding='utf-8') as file:
-                    campaign = json.load(file)
+
             public_identities = {
                 identity
                 for name in ('pony', 'pet', 'costume')
@@ -428,21 +424,35 @@ def build_cdn(
             model_cache = AnimationCache(raw_dir/'model-cache/animations')
             if s3_client and BUCKET:
                 # Workers only read existing assets. The parent owns bucket setup and publication.
-                model_cache.load_remote(s3_client, BUCKET, worker_client_factory=partial(get_s3_client, bucket=''))
+                model_cache.load_remote(
+                    s3_client,
+                    BUCKET,
+                    worker_client_factory = partial(get_s3_client, bucket = ''),
+                )
+            
+                
             report = generate_models(
-                native_objects, extracted_dir, dist_dir, raw_dir/'model-associations.json',
-                campaign=campaign, public_identities=public_identities,
-                outfit_owners={identity: costume.pony
-                               for identity, costume in game_data.game_objects.costume.objects.items()
-                               if costume.pony},
-                animation_cache=model_cache,
-                workers=model_workers,
+                native_game_data.get_game_object_data(),
+                extracted_dir,
+                dist_dir,
+                raw_dir/'model-associations.json',
+                campaign = native_game_data.get_default_game_campaign(),
+                public_identities = public_identities,
+                outfit_owners = {
+                    identity: costume.pony
+                    for identity, costume in game_data.game_objects.costume.objects.items()
+                    if costume.pony
+                },
+                animation_cache = model_cache,
+                workers = model_workers,
             )
             console.print(report['summary'])
 
-        if game_data and 'image_gen' not in skip:
+        if 'image_gen' not in skip:
             console.print('Generating images')
             generate_images(game_data, dist_dir)
+        
+        game_data.save(dist_dir)
 
     if upload and s3_client and BUCKET:
         if success:
