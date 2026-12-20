@@ -361,6 +361,17 @@ def sync(dist_folder: str | Path, bucket: str) -> KeysView[str]:
     executor = ThreadPoolExecutor(max_workers = MAX_WORKERS)
 
     manifest: dict[str, str] = {}
+    try:
+        manifest = json.load(client.get_object(
+            Bucket = bucket,
+            Key = 'manifest.json',
+        )['Body'])
+    except ClientError as e:
+        if e.response.get('Error', {}).get('Code') != 404:
+            e.add_note('Could not fetch manifest')
+            raise e
+        
+        console.print('[yellow]Remote manifest not found, creating new manifest[/]')
 
     try:
         # Reuse this uploader and executor. Every binary result is observed
