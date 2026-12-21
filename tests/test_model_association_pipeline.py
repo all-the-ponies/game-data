@@ -30,7 +30,7 @@ class Pipeline(unittest.TestCase):
         self.root = Path(self.temp.name)
         source = ROOT/'src/game_data/__init__.py'
         tree = ast.parse(source.read_text())
-        functions = {'build_cdn', 'get_s3_version', 'compare_versions'}
+        functions = {'build_cdn', 'get_s3_version', 'compare_versions', 'merge_staging_into_dist', 'clear_staging_dir'}
         declarations = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in functions]
         declarations += [n for n in tree.body if isinstance(n, ast.Assign)
                          and any(isinstance(target, ast.Name) and target.id.startswith('GAME_VERSION_')

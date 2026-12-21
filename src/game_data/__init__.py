@@ -128,6 +128,32 @@ def _log_peak_memory() -> None:
         console.log(f'Peak memory usage: {peak_memory:.2f} MB')
 
 
+def merge_staging_into_dist(staging_dir: str | Path, dist_dir: str | Path) -> int:
+    """Copy staged files into dist so they are published with the build output.
+
+    Staging is used by offline/one-time ingest scripts to persist generated files
+    between runs. Files are copied (not moved) so the staging directory remains the
+    source of truth until a successful upload clears it.
+    """
+    staging_dir = Path(staging_dir)
+    dist_dir = Path(dist_dir)
+    if not staging_dir.exists():
+        return 0
+
+    merged = 0
+    for path in staging_dir.rglob('*'):
+        if not path.is_file():
+            continue
+        target = dist_dir / path.relative_to(staging_dir)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, target)
+        merged += 1
+
+    if merged:
+        console.print(f'Merged {merged} staged file(s) from {staging_dir}')
+    return merged
+
+
 def build_cdn(
     raw_dir: str | Path,
     dist_dir: str | Path,
@@ -138,6 +164,7 @@ def build_cdn(
     ffdec: str = 'ffdec',
     force: bool = False,
     model_workers: int | None = None,
+    staging_dir: str | Path = 'staging',
 ) -> bool | None:
     BUCKET = os.environ.get('S3_BUCKET')
     PRIVATE_BUCKET = os.environ.get('PRIVATE_S3_BUCKET')
@@ -152,6 +179,7 @@ def build_cdn(
 
     dist_dir = Path(dist_dir)
     raw_dir = Path(raw_dir)
+    staging_dir = Path(staging_dir)
     arks_dir = raw_dir/'arks'
     extracted_dir = raw_dir/'extracted'
 
@@ -454,13 +482,15 @@ def build_cdn(
         
         game_data.save(dist_dir)
 
+    merge_staging_into_dist(staging_dir, dist_dir)
+
     if upload and s3_client and BUCKET:
         if success:
             model_paths = sync(
                 dist_folder = dist_dir,
                 bucket = BUCKET,
-            )
 
+            )
             if model_cache is not None:
                 model_cache.publish_remote(model_paths)
 
@@ -478,6 +508,8 @@ def build_cdn(
                 CopySource = {'Bucket': BUCKET, 'Key': GAME_VERSION_CHECKER_PRE_DLC_MANIFEST_KEY},
                 MetadataDirective = 'COPY',
             )
+
+            shutil.rmtree(staging_dir, ignore_errors = True)
     
     console.log(f'Time: {(perf_counter() - start_time) / 60:.2f}m')
     _log_peak_memory()
@@ -526,6 +558,13 @@ def create_argparser():
         dest = 'output',
         help = 'Output destination',
         default = 'dist',
+    )
+
+    build.add_argument(
+        '--staging',
+        dest = 'staging',
+        help = 'Staging directory for offline/one-time ingest artifacts. Files are merged into dist before upload and cleared after a successful upload.',
+        default = 'staging',
     )
 
     build.add_argument(
@@ -621,6 +660,7 @@ def main() -> bool | None:
                 ffdec = args.ffdec,
                 force = args.force,
                 model_workers = args.model_workers,
+                staging_dir = args.staging,
             )
 
         case 'upload':
