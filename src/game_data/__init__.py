@@ -429,6 +429,7 @@ def build_cdn(
                 native_game_data,
                 game_data,
                 dist_dir,
+                overrides_dir,
                 version,
                 ffdec = ffdec,
             )

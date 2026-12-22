@@ -174,6 +174,7 @@ class Transformer:
         native_game_data: NativeGameData,
         game_data: GameData,
         output_folder: str | Path,
+        override_folder: str | Path,
         version: str,
         *,
         ffdec: str = 'ffdec',
@@ -182,6 +183,7 @@ class Transformer:
         self.game_data = game_data
     
         self.output_folder = Path(output_folder)
+        self.override_folder = Path(override_folder)
         self.images_folder = self.output_folder/'images'
         self.game_objects_folder = self.images_folder/'game_objects'
 
