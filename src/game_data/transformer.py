@@ -249,8 +249,6 @@ class Transformer:
             self.get_quest_data()
             self.get_dialogue()
 
-            self.apply_overrides()
-
             self.wait_for_images()
         except:
             self._image_executor.shutdown(wait = True, cancel_futures = True)
