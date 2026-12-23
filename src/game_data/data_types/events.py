@@ -186,6 +186,7 @@ class SiegeEvent(BaseModel):
 
     name: TranslatableString = Field(default_factory=dict)
     image: ImageBase[Literal['outro']] = Field(default_factory=dict)
+    locales: dict[str, str] = Field(default_factory=dict) # lang -> events/locales/{lang}/{event}_R{revision}.json
     building: GameObjectId | None = None
     outro_cinematic: str | None = None
 
@@ -201,3 +202,8 @@ class SiegeEvent(BaseModel):
     stages: dict[str, SiegeStage] = Field(default_factory=dict)   # keyed by quest id
     quests: dict[str, SiegeQuestRef] = Field(default_factory=dict) # non-stage quests, keyed by quest id
     quest_order: list[SiegeQuestOrderEntry] = Field(default_factory=list)
+
+
+# -------- blitz events
+
+
