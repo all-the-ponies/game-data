@@ -172,7 +172,7 @@ class SiegeEvent(BaseModel):
     outro_cinematic: str | None = None
 
     music: str = ""
-    power_icon: str = ""
+    power_icon: RenamedFile = Field(default_factory=RenamedFile)
     currency: SiegeCurrency = Field(default_factory=SiegeCurrency)
     main_pony: SiegeMainPony
 
