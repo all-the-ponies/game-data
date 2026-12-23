@@ -2,8 +2,10 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from .QuestDataTypes import QuestEvents, QuestRequirements, QuestRewards, QuestTask
-from .common_types import GameObjectId, ImageBase, Location, RenamedFile, TranslatableString
+from game_data.data_types.CinematicTypes import CinematicType
+
+from .QuestDataTypes import QuestEvents, QuestRequirements, QuestRewards, QuestTask, QuestType
+from .common_types import CinematicId, GameObjectId, ImageBase, Location, RenamedFile, TranslatableString
 
 
 type EventType = Literal['siege', 'blitz', 'maze']
@@ -150,34 +152,13 @@ class SiegeBoss(BaseModel):
     boss_pony_id: GameObjectId = ""
     minion_pony_ids: list[GameObjectId] = Field(default_factory=list)
 
-class SiegeQuestRef(BaseModel):
-    """Quest payload stored alongside a stage or as a non-stage quest (preserves quest IDs)."""
-    id: str = ""
-    title: str = ""                    # string id
-    description: str = ""              # string id
-    completed_description: str = ""    # string id
-    requirements: QuestRequirements = Field(default_factory=QuestRequirements)
-    tasks: list[QuestTask] = Field(default_factory=list)
-    rewards: QuestRewards = Field(default_factory=QuestRewards)
-    events: QuestEvents = Field(default_factory=QuestEvents)
-    auto_start: bool = False
-    global_quest: bool = False
-    invisible: bool = False
-    skippable: bool = False
-    location: Location = 'UNKNOWN'
-
 class SiegeStage(BaseModel):
     id: str                            # == quest id (key)
     index: int = 0
     boss_id: str = ""                  # DefeatArenaBoss SubObject
-    quest: SiegeQuestRef = Field(default_factory=SiegeQuestRef)
     boss: SiegeBoss = Field(default_factory=SiegeBoss)
     helpers: list[SiegeHelper] = Field(default_factory=list)
     flags: dict[str, bool] = Field(default_factory=dict)  # is_farm, is_chest, is_invisible
-
-class SiegeQuestOrderEntry(BaseModel):
-    id: str
-    is_stage: bool = False
 
 class SiegeEvent(BaseModel):
     id: str
@@ -200,10 +181,116 @@ class SiegeEvent(BaseModel):
     leaderboard_bosses: list[SiegeLeaderboardBoss] = Field(default_factory=list)
 
     stages: dict[str, SiegeStage] = Field(default_factory=dict)   # keyed by quest id
-    quests: dict[str, SiegeQuestRef] = Field(default_factory=dict) # non-stage quests, keyed by quest id
-    quest_order: list[SiegeQuestOrderEntry] = Field(default_factory=list)
+    start_quest: str = '' # quick reference to first quest, each quest holds the next quest id
+    quests: dict[str, QuestType] = Field(default_factory=dict) # quests, keyed by quest id
+    cinematics: dict[CinematicId, CinematicType] = Field(default_factory=dict)
 
 
 # -------- blitz events
 
 
+
+class BlitzCurrency(BaseModel):
+    name: str = ""                     # string id
+    iap_name: str = ""
+    icon: RenamedFile = Field(default_factory = RenamedFile)
+    icon_freemium_bar: RenamedFile = Field(default_factory = RenamedFile)
+
+class BlitzCurrencyDrop(BaseModel):
+    min: int = 0
+    max: int = 0
+    chance: float = 0.0
+
+class BlitzUpgrade(BaseModel):
+    type: Literal['power', 'energy', 'cooldown']
+    amount: int = 0                    # cooldown: seconds subtracted from base_cooldown
+    cost: int = 0
+
+class BlitzHelper(BaseModel):
+    pony_id: GameObjectId
+    power_bonus: int = 0
+
+class BlitzHelpers(BaseModel):
+    all: list[BlitzHelper] = Field(default_factory=list)     # every stage
+    second: list[BlitzHelper] = Field(default_factory=list)  # only second boss stages
+
+class BlitzBoss(BaseModel):
+    pony_id: GameObjectId
+    hp: int
+    background_image: RenamedFile = Field(default_factory=RenamedFile)
+
+class BlitzReward(BaseModel):
+    id: GameObjectId
+    amount: int = 1
+
+class BlitzStage(BaseModel):
+    index: int                         # 1 based, matches order of <Prize> in the save
+    boss: Literal['first', 'second']
+    quest_id: str
+    hp: int                            # damage needed in this stage
+    total_hp: int                      # DamageDealt in the save when this stage is finished
+    reward: BlitzReward
+    alt_reward: BlitzReward            # given instead if already owned
+
+class BlitzBonusPrize(BaseModel):
+    id: GameObjectId
+    amount: int = 1
+
+class BlitzBonusStages(BaseModel):
+    base_hp: int = 0                   # InfiniteBlitzBaseValueBonus
+    hp_step: int = 0                   # InfiniteBlitzStepValueBonus
+    prizes: list[BlitzBonusPrize] = Field(default_factory=list)
+
+class BlitzConversion(BaseModel):
+    basis: Literal['unspent', 'total']  # save: Currency or TotalCurrency
+    milestones: list[SiegeConversionMilestone] = Field(default_factory=list)
+
+class BlitzCommunityPrize(BaseModel):
+    id: str
+    min: int = 0
+    max: int = 0
+    weight: int = 0
+
+class BlitzCommunity(BaseModel):
+    quest_id: str
+    boss_pony_id: GameObjectId = ""
+    helpers: list[BlitzHelper] = Field(default_factory=list)
+    start_power: int = 0
+    game_seconds: int = 0
+    cooldown_seconds: int = 0
+    skip_cost: int = 0
+    prizes: list[BlitzCommunityPrize] = Field(default_factory=list)
+    settings: dict[str, float] = Field(default_factory=dict)  # remaining GameLB* tuning values
+
+class BlitzEvent(BaseModel):
+    id: str
+    revision: int = 1
+    type: Literal['blitz'] = 'blitz'
+
+    name: TranslatableString = Field(default_factory=dict)
+    image: ImageBase[Literal['outro']] = Field(default_factory=dict)
+    locales: dict[str, str] = Field(default_factory=dict)
+    building: GameObjectId | None = None
+    outro_cinematic: str | None = None
+
+    music: str = ""
+    power_icon: str = ""
+    currency: BlitzCurrency = Field(default_factory=BlitzCurrency)
+    currency_drops: list[BlitzCurrencyDrop] = Field(default_factory=list)  # per hit
+    main_pony: GameObjectId = ""
+
+    base_power: int = 0
+    base_energy: int = 0               # max energy
+    base_cooldown: int = 0             # seconds to restore 1 energy
+    upgrades: list[BlitzUpgrade] = Field(default_factory=list)  # bought in order
+
+    helpers: BlitzHelpers = Field(default_factory=BlitzHelpers)
+    bosses: dict[Literal['first', 'second'], BlitzBoss] = Field(default_factory=dict)
+    stages: list[BlitzStage] = Field(default_factory=list)
+    bonus_stages: BlitzBonusStages | None = None
+    community: BlitzCommunity | None = None
+    conversion: BlitzConversion
+
+    starting_quest: str = '' # reference to first quest
+    quests: dict[str, QuestType] = Field(default_factory=dict)  # in play order
+    cinematics: dict[CinematicId, CinematicType] = Field(default_factory=dict)
